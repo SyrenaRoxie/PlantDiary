@@ -3129,6 +3129,17 @@ html.fs .book .page.sbpg { overflow: visible !important; }
         <input type="file" id="bf-file" accept=".json,.txt,application/json,text/plain" multiple hidden>
         <p class="hint" id="bf-msg" role="status"></p>
         <p class="hint">Restore takes one file or all the parts at once and adds only what you don't have yet, so nothing is overwritten. Share a copy makes one file anyone can open with no internet (works in the downloaded app file). If a viewer blocks downloads, use Copy Book JSON below.</p>
+        <div class="bf" id="dm-box" style="margin-top:12px">
+          <p style="margin:0 0 4px"><b>📦 Data Manager</b> <small>· photos · spreadsheet · storage check</small></p>
+          <div class="rowbtn">
+            <button type="button" class="btn" id="dm-photos">📷 Download all photos (.zip)</button>
+            <button type="button" class="btn" id="dm-csv">📊 Entries as a spreadsheet (.csv)</button>
+            <button type="button" class="btn" id="dm-plants">🌱 Plants list (.csv)</button>
+            <button type="button" class="btn" id="dm-check">💾 Storage check</button>
+          </div>
+          <p class="hint" id="dm-msg" role="status"></p>
+          <p class="hint">Photos come out as normal picture files named by date and plant (they open on any phone or computer). The spreadsheets open in Excel or Google Sheets. Nothing here changes your book.</p>
+        </div>
       </div>
       <div class="bf" id="ls">
         <h4>Live Sync</h4>
@@ -7005,6 +7016,79 @@ document.addEventListener('pointerup', dsDragEnd); document.addEventListener('po
   $('bf-save').addEventListener('click', bfDownload);
   $('bf-seg').addEventListener('click', bfBuildParts);
   $('bf-size').addEventListener('change', bfBuildParts);
+
+  /* 📦 Data Manager (added 2026-12-25): every photo as a .zip, entries + plants as CSV, a storage check. Read-only — never changes the book. */
+  function dmMsg(t) { var m = $('dm-msg'); if (m) m.textContent = t; }
+  function dmSlug(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'x'; }
+  function dmBlob(name, blob) { var url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 8000); }
+  var DM_CRC = null;
+  function dmCrc(u8) { if (!DM_CRC) { DM_CRC = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; DM_CRC[n] = c >>> 0; } } var x = 0xFFFFFFFF; for (var i = 0; i < u8.length; i++) x = DM_CRC[(x ^ u8[i]) & 255] ^ (x >>> 8); return (x ^ 0xFFFFFFFF) >>> 0; }
+  /* A plain (stored, no compression — photos are already compressed) .zip writer. files = [{ name, data: Uint8Array }] */
+  function dmZip(files) {
+    var enc = new TextEncoder(), parts = [], cen = [], off = 0, d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+    files.forEach(function (f) {
+      var nm = enc.encode(f.name), crc = dmCrc(f.data), h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+      h.setUint32(14, crc, true); h.setUint32(18, f.data.length, true); h.setUint32(22, f.data.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      parts.push(h.buffer, nm, f.data);
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+      c.setUint32(16, crc, true); c.setUint32(20, f.data.length, true); c.setUint32(24, f.data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      cen.push(c.buffer, nm); off += 30 + nm.length + f.data.length;
+    });
+    var csz = cen.reduce(function (n, b) { return n + (b.byteLength || b.length); }, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [e.buffer]), { type: 'application/zip' });
+  }
+  function dmBytes(src) {
+    var m = /^data:([^;,]+)?(;base64)?,(.*)$/.exec(src || ''); if (!m) return null;
+    var ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic' })[m[1]] || 'jpg';
+    if (m[2]) { var b = atob(m[3]), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return { data: u, ext: ext }; }
+    return { data: new TextEncoder().encode(decodeURIComponent(m[3])), ext: ext };
+  }
+  function dmPhotosOf(p) { var out = [], seen = {}; [p.photo].concat(p.photos || []).forEach(function (x) { var src = typeof x === 'string' ? x : (x && x.src) || ''; if (src && !seen[src]) { seen[src] = 1; out.push(src); } }); return out; }
+  function dmPhotoFiles() {
+    var files = [], used = {}, skipped = 0;
+    function add(folder, base, src) { var b = dmBytes(src); if (!b) { skipped++; return; } var nm = folder + '/' + base, k = nm, n = 2; while (used[k + '.' + b.ext]) k = nm + '_' + n++; used[k + '.' + b.ext] = 1; files.push({ name: k + '.' + b.ext, data: b.data }); }
+    (state.pages || []).forEach(function (p) { var ph = dmPhotosOf(p); ph.forEach(function (src, i) { add('Entries/' + dmSlug(p.plant || 'No plant'), (p.date || 'no-date') + '_' + dmSlug(p.title || 'entry') + (ph.length > 1 ? '_' + (i + 1) : ''), src); }); });
+    (state.album || []).forEach(function (p) { var ph = dmPhotosOf(p); ph.forEach(function (src, i) { add('Photo Album', (p.added || String(p.t || '').slice(0, 10) || 'no-date') + '_' + dmSlug(p.id) + (ph.length > 1 ? '_' + (i + 1) : ''), src); }); });
+    (state.stickers || []).forEach(function (st) { if (st && st.src) add('Stickers', dmSlug(st.name || st.id), st.src); });
+    return { files: files, skipped: skipped };
+  }
+  $('dm-photos').addEventListener('click', function () {
+    dmMsg('Gathering photos…');
+    setTimeout(function () {
+      try {
+        var r = dmPhotoFiles(); if (!r.files.length) { dmMsg('No photos to save yet.'); return; }
+        var blob = dmZip(r.files), nm = 'The-Plant-Diary-photos-' + bfDate() + '.zip';
+        dmBlob(nm, blob); dmMsg('Saved ' + nm + ' — ' + r.files.length + ' photos (' + bfSz(blob.size) + ')' + (r.skipped ? ', ' + r.skipped + ' skipped (not stored in the book)' : '') + '. Check your Downloads.');
+      } catch (e) { dmMsg('Could not make the .zip: ' + (e && e.message || e)); }
+    }, 30);
+  });
+  function dmCsv(rows) { return '\ufeff' + rows.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); return /[",\r\n]/.test(v) || /^[=+\-@]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n'); }
+  $('dm-csv').addEventListener('click', function () {
+    var pages = (state.pages || []).slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+    if (!pages.length) { dmMsg('No entries yet.'); return; }
+    var rows = [['Date', 'Plant', 'Species', 'Title', 'Status', 'Tags', 'Tools', 'Photos', 'Note']].concat(pages.map(function (p) { return [p.date, p.plant, p.species, p.title, p.status, (p.tags || []).join('; '), (p.tools || []).map(function (t) { return typeof t === 'string' ? t : (t && (t.n || t.name)) || ''; }).join('; '), dmPhotosOf(p).length, p.note]; }));
+    var nm = 'The-Plant-Diary-entries-' + bfDate() + '.csv'; dmBlob(nm, new Blob([dmCsv(rows)], { type: 'text/csv' })); dmMsg('Saved ' + nm + ' — ' + pages.length + ' entries.');
+  });
+  $('dm-plants').addEventListener('click', function () {
+    var prof = state.profiles || {}, names = Object.keys(prof).sort(); if (!names.length) { dmMsg('No plants yet.'); return; }
+    var cnt = {}; (state.pages || []).forEach(function (p) { if (p.plant) cnt[p.plant] = (cnt[p.plant] || 0) + 1; });
+    var rows = [['Plant', 'Type', 'Got it', 'Planter', 'Inside', 'Entries', 'About']].concat(names.map(function (n) { var q = prof[n] || {}; return [n, q.type, q.acq, q.planter, q.inside, cnt[n] || 0, q.bio]; }));
+    var nm = 'The-Plant-Diary-plants-' + bfDate() + '.csv'; dmBlob(nm, new Blob([dmCsv(rows)], { type: 'text/csv' })); dmMsg('Saved ' + nm + ' — ' + names.length + ' plants.');
+  });
+  $('dm-check').addEventListener('click', function () {
+    var ph = 0; (state.pages || []).forEach(function (p) { ph += dmPhotosOf(p).length; }); (state.album || []).forEach(function (p) { ph += dmPhotosOf(p).length; });
+    var last = +lsGet('pd-last-backup') || 0, days = last ? Math.floor((Date.now() - last) / 864e5) : -1;
+    var base = (state.pages || []).length + ' entries · ' + ph + ' photos · ' + Object.keys(state.profiles || {}).length + ' plants · ' + (state.stickers || []).length + ((state.stickers || []).length === 1 ? ' sticker' : ' stickers') + '. Last backup: ' + (last ? (days === 0 ? 'today' : days + ' day' + (days === 1 ? '' : 's') + ' ago') + (days > 14 ? ' — time for a new one (Save backup above).' : '.') : 'never — tap Save backup above.');
+    var st = navigator.storage;
+    if (!st || !st.estimate) { dmMsg(base); return; }
+    Promise.all([st.estimate(), st.persisted ? st.persisted() : Promise.resolve(null)]).then(function (r) {
+      var u = r[0].usage || 0, q = r[0].quota || 0;
+      dmMsg(base + ' Using ' + bfSz(u) + (q ? ' of about ' + bfSz(q) + ' this browser allows (' + Math.max(1, Math.round(u / q * 100)) + '%)' : '') + '. ' + (r[1] === true ? 'Kept safe: the browser won’t clear it to free space.' : r[1] === false ? 'Not marked as kept yet — the browser could clear it if the device runs low on space, so keep backups.' : ''));
+    }).catch(function () { dmMsg(base); });
+  });
   $('bf-restore').addEventListener('click', function () { $('bf-file').value = ''; $('bf-file').click(); });
   function bfRestoreTexts(texts) {
     var msg = $('bf-msg'), arr = [], alb = [], plants = {}, tps = {}, sets = {}, bad0 = 0;

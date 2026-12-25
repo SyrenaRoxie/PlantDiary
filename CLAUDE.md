@@ -17,6 +17,7 @@
 - Data is per device and per browser, with no sync. It survives reloads, but not clearing site data, private windows, or a change of site address.
 - Backups: **Add / Import drawer → Backup tab** → Save backup / **Restore / Segment Upload**. Restore accepts `.json` / `.txt` only. A backup holds the pages, album, stickers, sticker book and plants, with photos embedded.
 - Changing storage keys or the backup format is a breaking change. Keep old backups restorable.
+- **📦 Data Manager** (Backup tab, under Restore; code next to `bfBuildParts`, all `dm*`): 📷 every photo as a .zip (`Entries/<plant>/<date>_<title>.jpg`, `Photo Album/`, `Stickers/`; a stored zip, no library), 📊 entries CSV, 🌱 plants CSV, 💾 storage check (counts, last backup, `navigator.storage.estimate` / `persisted`). Read-only: it never changes the book.
 
 ## Privacy — this repo is PUBLIC
 - **Never commit a backup or "shared" export** (they hold personal notes and photos). `.gitignore` blocks `*backup*`, `*-shared-*` and `*.json`; keep it that way.
