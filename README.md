@@ -2,7 +2,7 @@
 
 A plant journal: diary pages, photos, stickers, plant profiles, care tools.
 
-**Open it:** https://siglerventures.github.io/PlantDiary/
+**Open it:** https://syrenaroxie.github.io/PlantDiary/
 
 ## How it works
 - The whole app is one file: `index.html`.
