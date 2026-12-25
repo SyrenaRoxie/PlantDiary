@@ -25,21 +25,49 @@
 - What anyone with the link sees: an empty app plus the built-in content (plant nicknames + dates in `ACQ_DEF`, plant and tool pictures). Never the owner's diary.
 - A private repo does not hide a GitHub Pages site (on a free account, Pages turns off entirely). GitHub Pro ($4/mo) only hides the code.
 
-## Planned next: sign-in + cloud save (the owner's OWN Firebase project)
-Goal: only the owner can open the diary, and pages + photos sync across devices with automatic backup.
-1. The owner creates a Firebase project with their Google account:
-   - Authentication → Google → Enable; Authorized domains → add `syrenaroxie.github.io`.
-   - Firestore or Realtime Database.
-   - Storage: needs the Blaze plan with a card on file. Expected cost at this size is about $0; add a $1 budget alert.
-   - Web app → `firebaseConfig`. It is public config, not a secret.
-2. The app adds:
-   - a Google sign-in screen that allows only the owner's account;
-   - saving pages / plants / stickers to the database and photos to Storage, in readable folder names (no bare IDs);
-   - security rules so only that account can read or write;
-   - a one-time import of the existing backup (about 40 pages, about 350 photos, about 50 MB) into the cloud;
-   - the local save kept as an offline copy.
-3. Build it in steps, one PR each, and test on a copy of the real diary before it's relied on.
-- Secrets (if any are ever needed) never go in this repo — `firebaseConfig` is fine, service-account keys are not.
+## Next project: sign-in + cloud save (the owner's OWN Firebase project)
+Goal: only the owner can open the diary; pages, plants, stickers and photos live in the cloud, sync across phone + computer, and are backed up automatically.
+
+### A. What the owner sets up in the Firebase console (guide them step by step; easiest on a computer, signed in with THEIR Google account)
+1. **Project:** https://console.firebase.google.com → Create a project → name `plant-diary` → Google Analytics OFF → Create.
+2. **Sign-in:** Build → Authentication → Get started.
+   - Sign-in method: **Google → Enable** (support email = theirs) → Save; **Email/Password → Enable** (the first switch only) → Save.
+   - Settings → Authorized domains → **Add `syrenaroxie.github.io`**.
+   - Settings → User actions → **untick "Enable create (sign-up)"** so strangers can't make accounts.
+   - Users → **Add user**: their email + a strong password (saved in a password manager). That's the email login.
+3. **Database:** Build → **Firestore Database** → Create → location **us-central1 / nam5 (United States)** → **production mode** (locked). Never "test mode".
+4. **Photos:** Build → **Storage** → Get started → upgrade to **Blaze** (card on file; at about 50 MB expect $0) → same US region → production mode.
+   - Then https://console.cloud.google.com/billing → Budgets & alerts → **$1 budget** with email alerts.
+5. **Web app:** Project settings ⚙ → Your apps → **</>** → nickname `Plant Diary` → Hosting UNticked → Register → copy **`firebaseConfig`**.
+   - It's public config, not a secret, and it's fine in `index.html`.
+6. **Never ask for or accept:** their Google / Firebase password, or a service-account key. Neither is needed.
+
+### B. What Claude builds (one PR per step; the owner merges each)
+1. **Sign-in screen.**
+   - Firebase JS SDK (modular, from `https://www.gstatic.com/firebasejs/…`) with the pasted `firebaseConfig`.
+   - Google sign-in (popup; redirect fallback on phones) + email/password + "Forgot password" (`sendPasswordResetEmail`) + Sign out.
+   - **Allowlist:** a constant `OWNER_UIDS` or `OWNER_EMAILS` — anyone else is signed out with a friendly message.
+   - The app is hidden until signed in.
+2. **Cloud save.**
+   - Firestore: `users/{uid}/pages/{pageId}`, `users/{uid}/plants/{plantId}`, `users/{uid}/meta/{doc}` (album, stickers, sticker book, settings).
+   - Storage: photos at `users/{uid}/photos/{plant-name-slug}/{date}_{pageId}_{n}.jpg`, using readable names, not bare IDs. Save the download URL + path on the page.
+   - Compress photos before upload (the app's own image helpers; long edge about 1600 px, JPEG about 0.8).
+   - Turn on Firestore offline persistence. Keep the existing local save as an offline cache.
+   - On conflicts, the newest `updatedAt` per item wins. Never let a stale copy overwrite newer data.
+3. **One-time import of the existing backup.**
+   - The same Restore file (`.json`, about 40 pages, about 350 photos, about 50 MB) → upload the photos, write the docs.
+   - Show progress, make it resumable, and skip what is already there, so running it twice doesn't duplicate anything.
+4. **Security rules** — give the owner the exact text to paste: Firestore → Rules → Publish, and Storage → Rules → Publish.
+   - Firestore: `match /users/{uid}/{document=**} { allow read, write: if request.auth != null && request.auth.uid == uid; }`, and nothing else readable.
+   - Storage: the same `users/{uid}/**` match, plus `request.resource.size < 10 * 1024 * 1024 && request.resource.contentType.matches('image/.*')` on writes.
+   - Keep the rules in this repo as `firestore.rules` / `storage.rules`, so they're versioned.
+5. **Test before relying on it.**
+   - Use a second test project or a test account first.
+   - Mock Firebase in a Node / Playwright test at phone width.
+   - Check: signing out hides everything; a non-owner account is refused; an import run twice doesn't duplicate; deleting a page removes its photos only when no other page uses them.
+   - Tell the owner what was and wasn't tested.
+6. **Afterwards:** keep Backup → Save backup working (export from the cloud) as an extra safety copy. Update this file and `README.md` with how it works.
+- Cost watch: Firestore + Storage at this size fit the free amounts; the $1 budget alert is the safety net.
 
 ## Ownership
 - The repo is owned by the app's owner (`SyrenaRoxie/PlantDiary`), transferred from `siglerventures` on 2026-12-25. `siglerventures` may be added back as a collaborator to help.
