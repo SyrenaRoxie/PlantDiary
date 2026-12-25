@@ -1,0 +1,17 @@
+{
+  "name": "The Plant Diary",
+  "short_name": "Plant Diary",
+  "description": "A plant journal: diary pages, photos, stickers and plant profiles.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fcf6ee",
+  "theme_color": "#2f5b38",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
