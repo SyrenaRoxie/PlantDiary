@@ -12,6 +12,12 @@
 - The file is huge. Make small, targeted edits (find a unique anchor, replace it). Never rewrite or re-paste the whole file, and never print the `data:` blobs.
 - After editing, extract the `<script>` blocks and run `node --check` on each, so a syntax error can't blank the app. Test anything on screen in a browser at phone width.
 
+## 📲 Installable app (PWA)
+- `manifest.webmanifest` (name, colors `#2f5b38` / `#fcf6ee`, icons in `icons/`) + `sw.js` (the offline helper) + the `<link rel="manifest">` / icon tags in `index.html`'s head + a small registration `<script>` at the end of `index.html` (only on `https://*.github.io`, never in a downloaded copy).
+- `sw.js`: pages are **network first** (a merged update shows up on the next open), with the saved copy when offline; icons / manifest are cache first. App updates need no change to `sw.js`. If `sw.js` itself or the list of saved files changes, bump `CACHE` (`plant-diary-v1` → `v2`).
+- 📲 Install app button in the Data Manager row: it appears only when the browser offers installing (`beforeinstallprompt`). Otherwise Chrome's ⋮ → Install app / Add to Home screen.
+- The diary is NOT in the service worker: it stays in the browser's own storage, which the installed app shares with the website.
+
 ## How saving works today
 - Everything saves **in the browser**: localStorage plus IndexedDB, and the app calls `navigator.storage.persist()`. Nothing is uploaded anywhere.
 - Data is per device and per browser, with no sync. It survives reloads, but not clearing site data, private windows, or a change of site address.
